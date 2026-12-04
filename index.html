@@ -1,4 +1,5 @@
 <meta charset="utf-8">
+<title>Budget</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -252,21 +253,16 @@ const store = {
 };
 
 const SEED = {
-  period:{start:'2026-08-20', end:'2026-09-03', income:812.18},
+  period:{start:todayISO(), end:iso(new Date(Date.now()+14*86400000)), income:0},
   envelopes:[
-    {id:'tithes',    name:'Tithing',        planned:81.21,  kind:'setaside'},
-    {id:'offerings', name:'Fast offerings', planned:18.79,  kind:'setaside'},
-    {id:'savings',   name:'Savings',        planned:512.18, kind:'setaside'},
-    {id:'spending',  name:'Spending',       planned:100.00, kind:'spend'},
-    {id:'food',      name:'Food',           planned:50.00,  kind:'spend'},
-    {id:'buffer',    name:'Buffer',         planned:50.00,  kind:'spend'}
+    {id:'tithes',    name:'Tithing',        planned:0, kind:'setaside'},
+    {id:'offerings', name:'Fast offerings', planned:0, kind:'setaside'},
+    {id:'savings',   name:'Savings',        planned:0, kind:'setaside'},
+    {id:'spending',  name:'Spending',       planned:0, kind:'spend'},
+    {id:'food',      name:'Food',           planned:0, kind:'spend'},
+    {id:'buffer',    name:'Buffer',         planned:0, kind:'spend'}
   ],
-  entries:[
-    {id:'s1', date:'2026-08-20', desc:'Tithing paid',       amount:81.21,  env:'tithes'},
-    {id:'s2', date:'2026-08-20', desc:'Fast offering',      amount:18.79,  env:'offerings'},
-    {id:'s3', date:'2026-08-20', desc:'Moved to savings',   amount:512.18, env:'savings'},
-    {id:'s4', date:'2026-08-21', desc:'Icecream sandwiches',amount:3.71,   env:'food'}
-  ],
+  entries:[],
   archive:[]
 };
 
@@ -286,7 +282,7 @@ async function load(){
   try{ const r = await store.get(KEY); S = r && r.value ? JSON.parse(r.value) : structuredClone(SEED); }
   catch(e){ S = structuredClone(SEED); }
   applyTheme(S.theme);
-  const fresh = false;
+  const fresh = S.period.income === 0 && !S.entries.length;
   render();
   if(fresh){
     document.getElementById('planPanel').classList.remove('hidden');
