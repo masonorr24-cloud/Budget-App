@@ -40,7 +40,11 @@
   .balance-note{font-size:13px;color:var(--ink-dim)}
 
   /* ---- signature: the day track ---- */
-  .track{margin-top:18px}
+  .topbar{height:5px;background:var(--ink-14);border-radius:3px;
+          margin-top:16px;overflow:hidden}
+  .topbar span{display:block;height:100%;background:var(--matcha)}
+  .topbar.over span{background:var(--shu)}
+  .track{margin-top:9px}
   .ticks{display:flex;gap:3px;align-items:flex-end;height:26px}
   .tick{flex:1;background:var(--ai-line);border-radius:1px;height:9px}
   .tick.past{background:var(--ink-34)}
@@ -64,6 +68,12 @@
   .env.done .env-sub{color:var(--ink-dim)}
   .env.done .bar{background:var(--ink-14)}
   .env.done .bar span{background:var(--kin)}
+  .env.fund{background:var(--ink-10);color:var(--ink)}
+  .env.fund .env-left{color:var(--matcha)}
+  .env.fund .env-sub{color:var(--ink-dim)}
+  .env.fund .bar{background:var(--ink-14)}
+  .env.fund .bar span{background:var(--matcha)}
+  .planrow{padding-bottom:4px;margin-bottom:12px;border-bottom:1px solid var(--ai-line)}
 
   /* ---- form ---- */
   .card{border:1px solid var(--ai-line);border-radius:3px;padding:14px}
@@ -106,6 +116,7 @@
   body.editing .minibtn{color:var(--shu);border-color:var(--shu)}
   #undoBar{display:flex;align-items:center;gap:10px;background:var(--ink-10);
      border-left:2px solid var(--shu);padding:10px 12px;margin-top:18px;font-size:14px}
+  #undoBar.hidden{display:none}
   #undoBar span{flex:1}
   #undoBar button{width:auto;flex:0 0 auto;padding:8px 14px;font-size:13px}
   .empty{color:var(--ink-dim);font-size:14px;padding:10px 0}
@@ -134,6 +145,8 @@
   </div>
   <div class="balance num"><small>$</small><span id="balance">0.00</span></div>
   <div class="balance-note" id="balanceNote">on hand</div>
+
+  <div class="topbar" id="topbar"><span></span></div>
 
   <div class="track">
     <div class="ticks" id="ticks"></div>
@@ -253,16 +266,21 @@ const store = {
 };
 
 const SEED = {
-  period:{start:todayISO(), end:iso(new Date(Date.now()+14*86400000)), income:0},
+  period:{start:'2026-08-20', end:'2026-09-03', income:812.18},
   envelopes:[
-    {id:'tithes',    name:'Tithing',        planned:0, kind:'setaside'},
-    {id:'offerings', name:'Fast offerings', planned:0, kind:'setaside'},
-    {id:'savings',   name:'Savings',        planned:0, kind:'setaside'},
-    {id:'spending',  name:'Spending',       planned:0, kind:'spend'},
-    {id:'food',      name:'Food',           planned:0, kind:'spend'},
-    {id:'buffer',    name:'Buffer',         planned:0, kind:'spend'}
+    {id:'tithes',    name:'Tithing',        planned:81.21,  kind:'setaside'},
+    {id:'offerings', name:'Fast offerings', planned:18.79,  kind:'setaside'},
+    {id:'savings',   name:'Savings',        planned:512.18, kind:'setaside'},
+    {id:'spending',  name:'Spending',       planned:100.00, kind:'spend'},
+    {id:'food',      name:'Food',           planned:50.00,  kind:'spend'},
+    {id:'buffer',    name:'Buffer',         planned:50.00,  kind:'spend'}
   ],
-  entries:[],
+  entries:[
+    {id:'s1', date:'2026-08-20', desc:'Tithing paid',       amount:81.21,  env:'tithes'},
+    {id:'s2', date:'2026-08-20', desc:'Fast offering',      amount:18.79,  env:'offerings'},
+    {id:'s3', date:'2026-08-20', desc:'Moved to savings',   amount:512.18, env:'savings'},
+    {id:'s4', date:'2026-08-21', desc:'Icecream sandwiches',amount:3.71,   env:'food'}
+  ],
   archive:[]
 };
 
@@ -282,7 +300,7 @@ async function load(){
   try{ const r = await store.get(KEY); S = r && r.value ? JSON.parse(r.value) : structuredClone(SEED); }
   catch(e){ S = structuredClone(SEED); }
   applyTheme(S.theme);
-  const fresh = S.period.income === 0 && !S.entries.length;
+  const fresh = false;
   render();
   if(fresh){
     document.getElementById('planPanel').classList.remove('hidden');
@@ -330,6 +348,12 @@ function render(){
     t.className = 'tick' + (i===idx ? ' today' : i<idx ? ' past' : '');
     ticks.appendChild(t);
   }
+  const usedPct = S.period.income > 0
+    ? Math.min(100, totalSpent() / S.period.income * 100) : 0;
+  const tb = document.getElementById('topbar');
+  tb.className = 'topbar' + (bal < 0 ? ' over' : '');
+  tb.firstChild.style.width = usedPct + '%';
+
   if(idx >= span){
     document.getElementById('saveFlag').innerHTML =
       '<div class="flag"><b>This period ended ' + pretty(S.period.end) + '.</b> ' +
@@ -345,21 +369,37 @@ function render(){
   wrap.innerHTML = '';
   S.envelopes.forEach(e=>{
     const sp = spentIn(e.id), rem = e.planned - sp;
-    const pct = e.planned>0 ? Math.min(100, sp/e.planned*100) : 0;
+    const kind = e.kind || 'spend';
+    const up = kind==='fund' || kind==='open';   // these two count up
+    const pct = kind==='open' ? 100
+      : (e.planned>0 ? Math.min(100, sp/e.planned*100) : 0);
     const div = document.createElement('div');
-    div.className = 'env' + (rem<0 ? ' over':'') + (e.kind==='setaside' ? ' done':'');
+    div.className = 'env' + (up ? ' fund'
+      : (rem<0 ? ' over':'') + (kind==='setaside' ? ' done':''));
+    // the counting-up kinds show what has gone IN; the others show what is still left
+    const big = up
+      ? '$' + money(sp)
+      : '$' + money(Math.abs(rem)) + (rem<0 ? ' over' : '');
+    const sub = kind==='open'
+      ? 'no ceiling'
+      : kind==='fund'
+      ? (rem > 0 ? '$' + money(rem) + ' to go of $' + money(e.planned)
+                 : 'goal of $' + money(e.planned) + ' reached')
+      : (kind==='setaside' ? 'set aside ' : 'used ') +
+        '$' + money(sp) + ' of $' + money(e.planned);
     div.innerHTML =
       '<div class="env-top"><span class="env-name"></span>' +
-      '<span class="env-left">$' + money(Math.abs(rem)) + (rem<0?' over':'') + '</span></div>' +
-      '<div class="env-sub">' + (e.kind==='setaside' ? 'set aside ' : 'used ') +
-        '$' + money(sp) + ' of $' + money(e.planned) + '</div>' +
+      '<span class="env-left">' + big + '</span></div>' +
+      '<div class="env-sub">' + sub + '</div>' +
       '<div class="bar"><span style="width:' + pct + '%"></span></div>';
     div.querySelector('.env-name').textContent = e.name;
     wrap.appendChild(div);
   });
 
   // plan sanity flag
-  const planned = S.envelopes.reduce((a,e)=>a+e.planned,0);
+  const planned = S.envelopes
+    .filter(e=>(e.kind||'spend')!=='open')
+    .reduce((a,e)=>a+e.planned,0);
   const diff = Math.round((S.period.income - planned)*100)/100;
   document.getElementById('planFlag').innerHTML = diff === 0 ? '' :
     '<div class="flag">Your plan ' + (diff<0?'is over':'leaves') + ' $' + money(Math.abs(diff)) +
@@ -373,7 +413,9 @@ function render(){
     const o = document.createElement('option');
     o.value = e.id; o.textContent = e.name; sel.appendChild(o);
   });
-  sel.value = keep && S.envelopes.some(e=>e.id===keep) ? keep : 'spending';
+  const fallback = S.envelopes.some(e=>e.id==='spending') ? 'spending'
+    : ((S.envelopes.find(e=>(e.kind||'spend')==='spend') || S.envelopes[0] || {}).id || '');
+  sel.value = keep && S.envelopes.some(e=>e.id===keep) ? keep : fallback;
 
   // history
   const h = document.getElementById('history');
@@ -419,14 +461,41 @@ function renderPlanRows(){
   pr.innerHTML = '';
   S.envelopes.forEach((e,i)=>{
     const d = document.createElement('div');
-    d.className = 'row';
+    d.className = 'planrow';
     d.innerHTML =
-      '<div class="field" style="flex:1.4"><label>Name</label><input type="text" data-n="'+i+'"></div>' +
-      '<div class="field"><label>Planned</label><input type="number" step="0.01" inputmode="decimal" data-p="'+i+'"></div>' +
-      '<div class="field" style="flex:0 0 40px"><label>&nbsp;</label>' +
-      '<button class="ghost" data-d="'+i+'" style="padding:10px 0">×</button></div>';
+      '<div class="row">' +
+        '<div class="field" style="flex:1"><label>Name</label>' +
+          '<input type="text" data-n="'+i+'"></div>' +
+        '<div class="field" style="flex:0 0 42px"><label>&nbsp;</label>' +
+          '<button class="ghost" data-d="'+i+'" style="padding:10px 0">×</button></div>' +
+      '</div>' +
+      '<div class="row">' +
+        '<div class="field" style="flex:1.5"><label>How it works</label>' +
+          '<select data-k="'+i+'">' +
+            '<option value="spend">Spending \u2193</option>' +
+            '<option value="setaside">Set aside \u2193</option>' +
+            '<option value="fund">Saving up \u2191</option>' +
+            '<option value="open">Extra \u2191</option>' +
+          '</select></div>' +
+        ((e.kind||'spend')==='open'
+          ? '<div class="field" style="flex:1"><label>Amount</label>' +
+              '<input type="text" value="no ceiling" disabled></div>'
+          : '<div class="field" style="flex:1"><label data-pl="'+i+'">Planned</label>' +
+              '<input type="number" step="0.01" inputmode="decimal" data-p="'+i+'"></div>') +
+      '</div>';
     d.querySelector('[data-n]').value = e.name;
-    d.querySelector('[data-p]').value = e.planned;
+    const pin = d.querySelector('[data-p]');
+    if(pin) pin.value = e.planned;
+    const ks = d.querySelector('[data-k]');
+    ks.value = e.kind || 'spend';
+    const plab = d.querySelector('[data-pl]');
+    if(plab) plab.textContent = ks.value === 'fund' ? 'Goal' : 'Planned';
+    ks.onchange = async () => {
+      S.envelopes[i].kind = ks.value;
+      // an open envelope has no ceiling, so it carries no planned amount
+      if(ks.value === 'open') S.envelopes[i].planned = 0;
+      await save(); render();
+    };
     d.querySelector('[data-d]').onclick = async ()=>{
       const used = S.entries.filter(x=>x.env===e.id).length;
       const warn = 'Remove the ' + e.name + ' envelope?' +
@@ -476,6 +545,9 @@ document.getElementById('savePlan').onclick = async () => {
   });
   document.querySelectorAll('[data-p]').forEach(inp=>{
     S.envelopes[+inp.dataset.p].planned = parseFloat(inp.value) || 0;
+  });
+  document.querySelectorAll('[data-k]').forEach(sel=>{
+    S.envelopes[+sel.dataset.k].kind = sel.value;
   });
   await save(); render();
   document.getElementById('planPanel').classList.add('hidden');
@@ -609,13 +681,6 @@ document.getElementById('undoBtn').onclick = async () => {
   document.getElementById('undoBar').classList.add('hidden');
   await save(); render();
 };
-
-document.addEventListener('visibilitychange', () => {
-  if(!document.hidden && S){
-    document.getElementById('date').value = todayISO();
-    render();
-  }
-});
 
 document.getElementById('date').value = todayISO();
 load();
